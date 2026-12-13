@@ -39,6 +39,7 @@
 /******************************************************************** DEFINE */
 
 #define QUERYSIZE 1024
+#define POINTSIZE (2 * BUFSIZE + 16)
 #define SQLITE_DB_LOST "data/dects-db-at.sqlite"
 
 #define CALL_SQLITE(f)                                          \
