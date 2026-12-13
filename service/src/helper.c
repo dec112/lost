@@ -145,6 +145,31 @@ void lost_getTimeInformation(char **strTS, char **strEX) {
 }
 
 /**
+ *  @brief  checks if string is a decimal number within -limit ... +limit
+ *
+ *  @arg    const char*, double
+ *  @return int (1 if valid, 0 otherwise)
+ */
+
+static int lost_isCoordinate(const char *str, double dLimit) {
+    char *pchEnd = NULL;
+    double dValue;
+
+// digits, sign, decimal point and exponent only (no hex, inf, nan, ...)
+    if ((str[0] == '\0') || (str[strspn(str, "+-.0123456789eE")] != '\0')) {
+        return 0;
+    }
+
+    dValue = strtod(str, &pchEnd);
+
+    if ((pchEnd == str) || (*pchEnd != '\0')) {
+        return 0;
+    }
+
+    return ((dValue >= -dLimit) && (dValue <= dLimit));
+}
+
+/**
  *  @brief  parses location element (point or circle) and sets lat / long / radius
  *
  *  @arg    p_req_t, xmlNodePtr
@@ -164,7 +189,17 @@ int lost_parseLocation(p_req_t ptr, xmlNodePtr node) {
     pchContent = xmlNodeGetNodeContentByName(cur, "pos", NULL);
 
     if (pchContent) {
-        sscanf(pchContent, "%s %s", chLat, chLon);
+// pos is taken from the request: limit each field to BUFSIZE - 1 characters
+// and accept nothing but two numbers (latitude, longitude)
+        if ((sscanf(pchContent, "%127s %127s", chLat, chLon) != 2)
+                || (!lost_isCoordinate(chLat, 90.0))
+                || (!lost_isCoordinate(chLon, 180.0))) {
+            LOG4ERROR(pL, "invalid pos in location information\n");
+
+            xmlFree(pchContent);
+
+            return -1;
+        }
 
         ptr->strLatitude = (char *)malloc(strlen((char *)chLat) + 1);
         snprintf(ptr->strLatitude, strlen((char *)chLat) + 1, "%s", (char *)chLat);

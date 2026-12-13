@@ -47,9 +47,19 @@ int sqliteFindService(p_req_t ptr, char *pchNss) {
     sqlite3_stmt *stmt;
 
     char strBuf[BUFSIZE];
-    char strQuery[QUERYSIZE];
+    char strPoint[POINTSIZE];
+    const char *pchQuery;
+    int iParam = 1;
     int iRes = -1;
     void *cache;
+
+// values taken from the request are never written into the SQL text, they
+// are bound as parameters (?) after the statement has been prepared
+    if (snprintf(strPoint, POINTSIZE, "POINT(%s %s)", ptr->strLongitude,
+                 ptr->strLatitude) >= POINTSIZE) {
+        LOG4ERROR(pL, "location too long");
+        return iRes;
+    }
 
 // open database
     CALL_SQLITE (open (SQLITE_DB_LOST, &db));
@@ -58,10 +68,10 @@ int sqliteFindService(p_req_t ptr, char *pchNss) {
     spatialite_init_ex(db, cache, 0);
 
     if (ptr->iRadius > 0) {
-        snprintf(strQuery, 1023,
+        pchQuery =
                  "SELECT i.country country, i.country_code code, i.state state, m.uri uri, m.name name, m.dialstring string, "
                  "i.token token FROM boundaries b, "
-                 "(SELECT Transform(Buffer(Transform(GeomFromText('POINT(%s %s)', 4326), 32632), %d), 4326) as area) a "
+                 "(SELECT Transform(Buffer(Transform(GeomFromText(?, 4326), 32632), ?), 4326) as area) a "
                  "INNER JOIN mapping as m"
                  "   ON b.id=m.boundary_id "
                  "INNER JOIN services as s"
@@ -70,12 +80,12 @@ int sqliteFindService(p_req_t ptr, char *pchNss) {
                  "   ON b.id=i.boundary_id "
                  "WHERE Intersects(b.geom, a.area) "
                  "AND NOT IsEmpty(a.area) "
-                 "AND s.nss='%s';", ptr->strLongitude, ptr->strLatitude, ptr->iRadius, pchNss);
+                 "AND s.nss=?;";
     } else {
-        snprintf(strQuery, 1023,
+        pchQuery =
                  "SELECT i.country country, i.country_code code, i.state state, m.uri uri, m.name name, m.dialstring string, "
                  "i.token token FROM boundaries b, "
-                 "(SELECT Transform(GeomFromText('POINT(%s %s)', 4326), 4326) as area) a "
+                 "(SELECT Transform(GeomFromText(?, 4326), 4326) as area) a "
                  "INNER JOIN mapping as m"
                  "   ON b.id=m.boundary_id "
                  "INNER JOIN services as s"
@@ -83,12 +93,19 @@ int sqliteFindService(p_req_t ptr, char *pchNss) {
                  "INNER JOIN info as i"
                  "   ON b.id=i.boundary_id "
                  "WHERE Contains(b.geom, a.area) "
-                 "AND s.nss='%s';", ptr->strLongitude, ptr->strLatitude, pchNss);
+                 "AND s.nss=?;";
     }
 
-    LOG4DEBUG(pL, "query:\n%s\n", strQuery);
+    LOG4DEBUG(pL, "query:\n%s\n", pchQuery);
+    LOG4DEBUG(pL, "point=%s radius=%d nss=%s", strPoint, ptr->iRadius, pchNss);
 
-    CALL_SQLITE (prepare_v2 (db, strQuery, strlen(strQuery) + 1, &stmt, NULL));
+    CALL_SQLITE (prepare_v2 (db, pchQuery, -1, &stmt, NULL));
+
+    CALL_SQLITE (bind_text (stmt, iParam++, strPoint, -1, SQLITE_TRANSIENT));
+    if (ptr->iRadius > 0) {
+        CALL_SQLITE (bind_int (stmt, iParam++, ptr->iRadius));
+    }
+    CALL_SQLITE (bind_text (stmt, iParam++, pchNss, -1, SQLITE_TRANSIENT));
 
     while (sqlite3_step(stmt) == SQLITE_ROW) {
         snprintf(strBuf, BUFSIZE, "%s [%s]", (char *)sqlite3_column_text(stmt, 0), (char *)sqlite3_column_text(stmt, 1));
@@ -138,7 +155,7 @@ int sqliteServiceBoundary(p_req_t ptr) {
     sqlite3 *db;
     sqlite3_stmt *stmt;
 
-    char strQuery[QUERYSIZE];
+    const char *pchQuery;
 //    char *pchPolygon = NULL;
     int iBlobsize;
     int iRes = -1;
@@ -150,16 +167,20 @@ int sqliteServiceBoundary(p_req_t ptr) {
     cache = spatialite_alloc_connection();
     spatialite_init_ex(db, cache, 0);
 
-    snprintf(strQuery, 1023,
+// the token (key) is bound as parameter (?), see sqliteFindService
+    pchQuery =
              "SELECT length(AsText(b.geom)) as length, AsText(b.geom) "
              "FROM boundaries as b "
              "INNER JOIN info as i "
              "   ON b.id=i.boundary_id "
-             "WHERE i.token='%s';", ptr->strToken);
+             "WHERE i.token=?;";
 
-    LOG4DEBUG(pL, "query:\n%s\n", strQuery);
+    LOG4DEBUG(pL, "query:\n%s\n", pchQuery);
+    LOG4DEBUG(pL, "token=%s", ptr->strToken);
 
-    CALL_SQLITE (prepare_v2 (db, strQuery, strlen(strQuery) + 1, &stmt, NULL));
+    CALL_SQLITE (prepare_v2 (db, pchQuery, -1, &stmt, NULL));
+
+    CALL_SQLITE (bind_text (stmt, 1, ptr->strToken, -1, SQLITE_TRANSIENT));
 
     while (sqlite3_step(stmt) == SQLITE_ROW) {
         iBlobsize = sqlite3_column_int(stmt, 0);

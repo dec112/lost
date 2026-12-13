@@ -282,6 +282,16 @@ char *lost_findServiceResponse(p_req_t ptr, int *lgth, xmlDocPtr doc) {
     if ((ptr->strLatitude) && (ptr->strLongitude) && (ptr->strLocID) && (ptr->strURN)) {
 // get URN's name specific string
         pchNss = strrchr(ptr->strURN, ':');
+        if (pchNss == NULL) {
+// not a URN (no colon at all), there is nothing to look up
+            LOG4ERROR(pL, "invalid service urn");
+
+            pchContent = lost_xmlErrorResponse(ptr, &(*lgth),
+                                          (const char*)"The service URN "
+                                          "in the request was invalid",
+                                          (const char*)"badRequest");
+            return pchContent;
+        }
         pchNss++;
 // open database
         if (0 == sqliteFindService(ptr, pchNss)) {
@@ -522,7 +532,7 @@ char* lost_xmlFindServiceResponse(p_req_t ptr, int *lgth) {
         pPolygonSplit = strrchr(ptr->pchPolygon, '(') + 1; //remove leading part of response
         pt = strtok(pPolygonSplit, delimiter);
         while(pt != NULL) {
-            sscanf(pt,"%s %s", longitude, latitude);
+            sscanf(pt,"%31s %31s", longitude, latitude);
             snprintf(strBuf, BUFSIZE, "%s %s", latitude, longitude);
             xmlNewChild(node_10, NULL, BAD_CAST "p2:pos", BAD_CAST strBuf);
             pt = strtok(NULL, delimiter);
@@ -618,7 +628,7 @@ char* lost_xmlGetServiceBoundaryResponse(p_req_t ptr, int *lgth) {
     pPolygonSplit = strrchr(ptr->pchPolygon, '(') + 1; //remove leading part of response
     pt = strtok(pPolygonSplit, delimiter);
     while(pt != NULL) {
-        sscanf(pt,"%s %s", longitude, latitude);
+        sscanf(pt,"%31s %31s", longitude, latitude);
         snprintf(strBuf, BUFSIZE, "%s %s", latitude, longitude);
         xmlNewChild(node_3, NULL, BAD_CAST "p2:pos", BAD_CAST strBuf);
         pt = strtok(NULL, delimiter);
